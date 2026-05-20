@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Запуск OpenWhisk standalone на host JVM.
+# Стейт пишется в ~/.openwhisk, логи — в /tmp/openwhisk-standalone.log.
+set -euo pipefail
+
+PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+JAR="$PROJECT_ROOT/standalone/openwhisk-standalone.jar"
+LOG="/tmp/openwhisk-standalone.log"
+PID_FILE="/tmp/openwhisk-standalone.pid"
+
+if [[ ! -f "$JAR" ]]; then
+    echo "ERROR: $JAR not found"
+    exit 1
+fi
+
+if [[ -f "$PID_FILE" ]] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
+    echo "OpenWhisk already running (pid $(cat "$PID_FILE"))"
+    exit 0
+fi
+
+if [[ ! -S /var/run/docker.sock ]]; then
+    echo "ERROR: /var/run/docker.sock missing. Run:"
+    echo "  sudo ln -sf \$HOME/.colima/default/docker.sock /var/run/docker.sock"
+    exit 1
+fi
+
+if ! docker info >/dev/null 2>&1; then
+    echo "ERROR: docker daemon not reachable. Start Colima first."
+    exit 1
+fi
+
+echo "==> Starting OpenWhisk standalone..."
+nohup java -jar "$JAR" --no-browser >"$LOG" 2>&1 &
+echo $! >"$PID_FILE"
+
+echo "==> Waiting for controller (port 3233)..."
+for i in {1..120}; do
+    if curl -sf http://localhost:3233/api/v1 >/dev/null 2>&1; then
+        echo "==> Ready in ${i} attempts"
+        echo "    pid:  $(cat "$PID_FILE")"
+        echo "    log:  $LOG"
+        echo "    api:  http://localhost:3233"
+        exit 0
+    fi
+    sleep 2
+done
+
+echo "ERROR: timeout waiting for OpenWhisk. Last log:"
+tail -20 "$LOG"
+exit 1
