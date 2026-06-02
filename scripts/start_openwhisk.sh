@@ -5,8 +5,8 @@ set -euo pipefail
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 JAR="$PROJECT_ROOT/standalone/openwhisk-standalone.jar"
-LOG="/tmp/openwhisk-standalone.log"
-PID_FILE="/tmp/openwhisk-standalone.pid"
+LOG="${OW_LOG:-/tmp/openwhisk-standalone.log}"
+PID_FILE="${OW_PID_FILE:-/tmp/openwhisk-standalone.pid}"
 
 if [[ ! -f "$JAR" ]]; then
     echo "ERROR: $JAR not found"
