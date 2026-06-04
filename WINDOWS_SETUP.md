@@ -1,74 +1,82 @@
 # Запуск проекта на Windows
 
-Рекомендуемый путь — **WSL2 + Ubuntu**. Внутри WSL это обычный Linux x86_64,
-поэтому существующие bash-скрипты (`scripts/*.sh`) и `experiments/runner.py`
-работают без изменений, а главное — **нет эмуляции архитектуры**: на Windows
-машина нативно x86_64, поэтому runtime-контейнеры OpenWhisk
-(`openwhisk/action-python-v3.11`, образы blackbox) стартуют быстро.
+Основной сценарий для этого репозитория:
 
-> На Mac (Apple Silicon) эти же образы amd64 запускались под эмуляцией и
-> инициализация даже тривиальной функции не укладывалась в таймаут 60 с
-> (`The action exceeded its time limits of 60000 milliseconds during
-> initialization`). На нативном x86_64 этой проблемы нет.
+- **Windows 10/11**
+- **WSL2 + Ubuntu**
+- **Docker Desktop с включенной WSL Integration**
+- **без Colima**
+- **без macOS-специфичных шагов**
+- **без Apple Silicon / M-series допущений**
 
----
+Внутри WSL это обычный Linux x86_64, поэтому bash-скрипты из `scripts/` и
+`experiments/runner.py` запускаются без адаптации.
 
-## 0. Предусловия (один раз)
+## 0. Предусловия
 
-1. **WSL2 + Ubuntu**
+1. **Установить WSL2 + Ubuntu**
+
    В PowerShell от администратора:
+
    ```powershell
    wsl --install -d Ubuntu
    ```
-   Перезагрузиться, завести пользователя Ubuntu.
 
-2. **Docker Desktop for Windows**
-   - Установить с включённым backend **WSL2**.
-   - Settings → Resources → **WSL Integration** → включить для дистрибутива
-     `Ubuntu`.
-   - Проверка внутри Ubuntu:
-     ```bash
-     docker info        # демон доступен
-     ls -l /var/run/docker.sock   # сокет проброшен Docker Desktop — symlink НЕ нужен
-     ```
-     На Windows ручной `ln -s ... /var/run/docker.sock` (как на Mac с Colima)
-     **не требуется** — интеграция WSL даёт сокет сама.
+2. **Установить Docker Desktop**
 
-3. **Пакеты внутри Ubuntu**
+   Важно:
+
+   - включить backend **WSL2**
+   - открыть `Settings -> Resources -> WSL Integration`
+   - включить интеграцию для вашего дистрибутива `Ubuntu`
+
+3. **Проверить Docker внутри WSL**
+
+   В Ubuntu:
+
    ```bash
-   sudo apt update
-   sudo apt install -y openjdk-21-jdk python3 python3-pip zip unzip curl
-   java -version      # должно быть 21
+   docker info
+   sudo ls -l /var/run/docker.sock
    ```
 
-4. **OpenWhisk CLI (`wsk`)** — linux amd64 build:
+   Для этого проекта **не нужен** ручной `ln -s` на сокет Colima.
+   Если `/var/run/docker.sock` отсутствует, проблема почти всегда в том, что:
+
+   - Docker Desktop не запущен
+   - не включена WSL integration для нужного дистрибутива
+
+4. **Установить пакеты в Ubuntu**
+
+   ```bash
+   sudo apt update
+   sudo apt install -y openjdk-21-jdk python3 python3-pip zip unzip curl tar
+   java -version
+   ```
+
+   Ожидаемая версия Java: **21**.
+
+5. **Установить OpenWhisk CLI (`wsk`)**
+
    ```bash
    mkdir -p ~/bin
    curl -L https://github.com/apache/openwhisk-cli/releases/download/1.2.0/OpenWhisk_CLI-1.2.0-linux-amd64.tgz \
      | tar -xz -C ~/bin wsk
    chmod +x ~/bin/wsk
-   echo 'export PATH="$HOME/bin:$PATH"' >> ~/.bashrc && source ~/.bashrc
+   echo 'export PATH="$HOME/bin:$PATH"' >> ~/.bashrc
+   source ~/.bashrc
    wsk property get --cliversion
    ```
 
----
+## 1. Перенести проект в файловую систему WSL
 
-## 1. Скопировать проект в WSL
-
-Держать проект в файловой системе **Linux** (`~`), а не в `/mnt/c/...` —
-иначе ввод-вывод Docker/JVM будет медленным.
+Держать репозиторий лучше в Linux FS, а не в `/mnt/c/...`:
 
 ```bash
-git clone <repo-url> ~/coursework-coldstart    # либо скопировать каталог
+git clone <repo-url> ~/coursework-coldstart
 cd ~/coursework-coldstart
 ```
 
-`standalone/openwhisk-standalone.jar` (157 МБ, Java-байткод) переносится как
-есть — он платформо-независим. Пересобирать не нужно.
-
----
-
-## 2. Настроить wsk на standalone
+## 2. Настроить `wsk` на standalone
 
 ```bash
 wsk property set \
@@ -76,38 +84,30 @@ wsk property set \
   --auth 23bc46b1-71f6-4ed5-8c54-816aa4f8c502:123zO3xZCLrMN6v2BKK1dXYFpXlPkccOFqm12CdAsMgRU4VrNZ9lyGVCGuMDGIwP
 ```
 
-(Дальше скрипты всё равно вызывают `wsk -i`, флаг `-i` отключает проверку
-самоподписанного сертификата.)
+Проверка:
 
----
+```bash
+wsk property get
+```
 
-## 3. Собрать артефакты (zip + образы)
+## 3. Собрать артефакты
 
 ```bash
 ./scripts/package_functions.sh
 ```
 
-Делает:
-- `build/*.zip` для `light`, `cpu-burn`, `memory-heavy`, `heavy-init`, `mixed`;
-- `docker build` образов `coldstart/heavy-init:latest` и `coldstart/mixed:latest`
-  (на Windows/x86_64 они собираются нативно amd64, без эмуляции).
+Скрипт:
 
----
+- собирает `build/*.zip`
+- собирает Docker-образы `coldstart/heavy-init:latest` и `coldstart/mixed:latest`
 
-## 4. Локальный реестр для blackbox-образов
-
-OpenWhisk standalone для blackbox-действий **всегда делает `docker pull`**,
-поэтому одних локальных образов из `docker images` ему мало — иначе
-`Failed to pull container image 'coldstart/heavy-init:latest'`.
+## 4. Поднять локальный registry и запушить custom images
 
 ```bash
 ./scripts/push_images.sh
 ```
 
-Поднимает реестр `registry:2` на `localhost:5000` и публикует туда оба образа.
-Деплой (шаг 6) затем выполняется с префиксом `localhost:5000/coldstart`.
-
----
+После этого для деплоя используется префикс `localhost:5000/coldstart`.
 
 ## 5. Запустить OpenWhisk standalone
 
@@ -115,10 +115,13 @@ OpenWhisk standalone для blackbox-действий **всегда делае�
 ./scripts/start_openwhisk.sh
 ```
 
-Ждёт готовности контроллера на порту 3233 (лог по умолчанию
-`/tmp/openwhisk-standalone.log`, путь переопределяется через `OW_LOG`/`OW_PID_FILE`).
+Если есть проблемы, проверьте:
 
----
+```bash
+docker info
+sudo ls -l /var/run/docker.sock
+tail -50 /tmp/openwhisk-standalone.log
+```
 
 ## 6. Задеплоить функции
 
@@ -126,63 +129,55 @@ OpenWhisk standalone для blackbox-действий **всегда делае�
 IMG_PREFIX=localhost:5000/coldstart ./scripts/deploy_functions.sh
 ```
 
-Важно: в standalone минимальная память действия — **128 МБ**, поэтому все
-функции задеплоены с `--memory 128` (исходные 64 МБ отклонялись с ошибкой
-`memory size 64 MB below allowed threshold of 128 MB`).
+Важно: standalone в этом проекте использует минимум **128 MB** памяти на action,
+поэтому все функции деплоятся с `--memory 128`.
 
 Проверка:
+
 ```bash
 wsk -i action list
 ```
 
----
+## 7. Smoke test и baseline
 
-## 7. Прогрев и baseline-эксперимент
-
-Дымовой прогон (cold/warm по каждой функции):
 ```bash
 ./scripts/invoke_test.sh
 ```
 
-Baseline через раннер (метрики в CSV):
+Пример запуска раннера:
+
 ```bash
 WSK_BIN=$HOME/bin/wsk python3 experiments/runner.py \
   --action light --requests 100 --concurrency 5 \
   --output results/baseline_light.csv
 ```
 
-`runner.py` использует только стандартную библиотеку Python (pip-зависимостей
-нет) и берёт путь к CLI из `WSK_BIN`.
-
----
-
-## Краткая шпаргалка (после установки предусловий)
+## Краткая шпаргалка
 
 ```bash
 cd ~/coursework-coldstart
-./scripts/package_functions.sh                                   # 1. собрать zip + образы
-./scripts/push_images.sh                                         # 2. реестр + push
-./scripts/start_openwhisk.sh                                     # 3. поднять OpenWhisk
-IMG_PREFIX=localhost:5000/coldstart ./scripts/deploy_functions.sh # 4. деплой
-./scripts/invoke_test.sh                                         # 5. прогрев
-WSK_BIN=$HOME/bin/wsk python3 experiments/runner.py ...          # 6. эксперимент
+./scripts/package_functions.sh
+./scripts/push_images.sh
+./scripts/start_openwhisk.sh
+IMG_PREFIX=localhost:5000/coldstart ./scripts/deploy_functions.sh
+./scripts/invoke_test.sh
 ```
 
 ## Остановка
 
 ```bash
 ./scripts/stop_openwhisk.sh
-docker rm -f coldstart-registry    # при необходимости убрать реестр
+docker rm -f coldstart-registry
 ```
 
----
+## Что больше не актуально для этой ветки
 
-## Отличия от Mac-окружения
+Ниже перечислено то, что **не относится** к целевому окружению этого проекта:
 
-| Аспект | Mac (Apple Silicon) | Windows (x86_64) |
-|---|---|---|
-| Движок Docker | Colima (`--arch aarch64`) | Docker Desktop + WSL2 |
-| `/var/run/docker.sock` | ручной `sudo ln -s` | даёт интеграция WSL |
-| Архитектура runtime | amd64 под эмуляцией → init-таймауты | нативный amd64, быстро |
-| Минимум памяти действия | 128 МБ | 128 МБ (так же) |
-| blackbox-образы | нужен локальный реестр | нужен локальный реестр (так же) |
+- `colima start`
+- `~/.colima/default/docker.sock`
+- ручной `sudo ln -sf $HOME/.colima/default/docker.sock /var/run/docker.sock`
+- `--arch aarch64`
+- `--vm-type vz`
+- `virtiofs`
+- инструкции под macOS / Apple Silicon

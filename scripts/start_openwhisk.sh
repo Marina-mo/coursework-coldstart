@@ -19,13 +19,26 @@ if [[ -f "$PID_FILE" ]] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
 fi
 
 if [[ ! -S /var/run/docker.sock ]]; then
-    echo "ERROR: /var/run/docker.sock missing. Run:"
-    echo "  sudo ln -sf \$HOME/.colima/default/docker.sock /var/run/docker.sock"
+    if [[ -n "${DOCKER_HOST:-}" && "${DOCKER_HOST}" == unix://* ]]; then
+        docker_host_sock="${DOCKER_HOST#unix://}"
+        if [[ -S "$docker_host_sock" ]]; then
+            echo "ERROR: /var/run/docker.sock missing."
+            echo "Create a symlink to the active Docker socket and run again:"
+            echo "  sudo ln -sf $docker_host_sock /var/run/docker.sock"
+            exit 1
+        fi
+    fi
+
+    echo "ERROR: /var/run/docker.sock missing."
+    echo "On WSL Ubuntu with Docker Desktop, enable WSL integration for this distro"
+    echo "and make sure Docker Desktop is running. Then verify:"
+    echo "  sudo ls -l /var/run/docker.sock"
+    echo "  docker info"
     exit 1
 fi
 
 if ! docker info >/dev/null 2>&1; then
-    echo "ERROR: docker daemon not reachable. Start Colima first."
+    echo "ERROR: docker daemon not reachable. Start Docker Desktop first."
     exit 1
 fi
 
