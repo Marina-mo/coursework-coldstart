@@ -86,6 +86,9 @@ coursework-coldstart/
   because standalone performs `docker pull` for custom images.
 - The Docker socket used by OpenWhisk must be available at
   `/var/run/docker.sock`.
+- On WSL + Docker Desktop, the start script forces standalone to use
+  `localhost` for the API and `host.docker.internal` for container-to-host
+  access, avoiding broken `172.17.0.1` auto-detection.
 
 ## Useful commands
 

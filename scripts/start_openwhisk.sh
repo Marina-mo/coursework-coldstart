@@ -7,6 +7,12 @@ PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 JAR="$PROJECT_ROOT/standalone/openwhisk-standalone.jar"
 LOG="${OW_LOG:-/tmp/openwhisk-standalone.log}"
 PID_FILE="${OW_PID_FILE:-/tmp/openwhisk-standalone.pid}"
+JAVA_OPTS_DEFAULT=(
+    "-Dwhisk.standalone.host.name=localhost"
+    "-Dwhisk.standalone.host.external=localhost"
+    "-Dwhisk.standalone.host.ip=127.0.0.1"
+    "-Dwhisk.standalone.host.internal=host.docker.internal"
+)
 
 if [[ ! -f "$JAR" ]]; then
     echo "ERROR: $JAR not found"
@@ -43,7 +49,10 @@ if ! docker info >/dev/null 2>&1; then
 fi
 
 echo "==> Starting OpenWhisk standalone..."
-nohup java -jar "$JAR" --no-browser >"$LOG" 2>&1 &
+# WSL + Docker Desktop needs explicit host overrides. The standalone defaults
+# assume a native Linux docker bridge and may pick 172.17.0.1, which is not
+# bindable on the WSL host.
+nohup java "${JAVA_OPTS_DEFAULT[@]}" -jar "$JAR" --no-browser >"$LOG" 2>&1 &
 echo $! >"$PID_FILE"
 
 echo "==> Waiting for controller (port 3233)..."

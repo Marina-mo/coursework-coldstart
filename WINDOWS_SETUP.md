@@ -115,6 +115,17 @@ wsk property get
 ./scripts/start_openwhisk.sh
 ```
 
+Для WSL + Docker Desktop скрипт сам передаёт standalone JVM-опции, которые
+принудительно задают:
+
+- внешний адрес API: `localhost`
+- bind host: `127.0.0.1`
+- внутренний адрес для контейнеров: `host.docker.internal`
+
+Это нужно, потому что дефолтное поведение standalone на Linux пытается
+вычислить bridge-host через Docker и часто получает `172.17.0.1`, что в WSL
+может приводить к ошибке `Cannot assign requested address`.
+
 Если есть проблемы, проверьте:
 
 ```bash
